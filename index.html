@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>E-Maktab Auto Login</title>
+    <meta name="description" content="E-Maktab o'quvchilariga avtomatik kirish tizimi">
+    
+    <!-- PWA -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#89b4fa">
+    <link rel="apple-touch-icon" href="icon.png">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#89b4fa',
+                        secondary: '#94e2d5',
+                        success: '#a6e3a1',
+                        danger: '#f38ba8',
+                        warning: '#f9e2af',
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        [x-cloak] { display: none !important; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .animate-spin { animation: spin 1s linear infinite; }
+        
+        /* Mobile optimizations */
+        @media (max-width: 640px) {
+            .mobile-hide { display: none; }
+            .mobile-full { width: 100% !important; }
+        }
+        
+        /* PWA splash */
+        .splash {
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(135deg, #89b4fa 0%, #94e2d5 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 dark:bg-gray-900 transition-colors" 
+      x-data="app()" 
+      x-init="init()"
+      :class="{'dark': darkMode}">
+
+    <!-- Splash Screen -->
+    <div x-show="loading" x-cloak class="splash">
+        <div class="text-center text-white">
+            <div class="text-6xl mb-4">🎓</div>
+            <div class="text-2xl font-bold">E-Maktab</div>
+            <div class="text-sm mt-2">Yuklanmoqda...</div>
+        </div>
+    </div>
+
+    <!-- Notification -->
+    <div x-show="notification.show" 
+         x-transition
+         x-cloak
+         class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 px-4 py-3 rounded-lg shadow-lg"
+         :class="{
+             'bg-green-500 text-white': notification.type === 'success',
+             'bg-red-500 text-white': notification.type === 'error',
+             'bg-blue-500 text-white': notification.type === 'info',
+             'bg-yellow-500 text-gray-900': notification.type === 'warning'
+         }">
+        <div class="flex items-center justify-between">
+            <span x-text="notification.message" class="flex-1"></span>
+            <button @click="notification.show = false" class="ml-4 text-2xl">&times;</button>
+        </div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="bg-white dark:bg-gray-800 shadow-md sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center space-x-2">
+                    <span class="text-2xl">🎓</span>
+                    <div>
+                        <h1 class="text-lg font-bold dark:text-white">E-Maktab</h1>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mobile-hide">Auto Login</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-center space-x-2 sm:space-x-4">
+                    <!-- Stats (mobile compact) -->
+                    <div class="text-xs sm:text-sm space-x-2 dark:text-gray-300">
+                        <span>👥 <b x-text="stats.total">0</b></span>
+                        <span class="text-green-600">✅ <b x-text="stats.success">0</b></span>
+                        <span class="text-red-600 mobile-hide">❌ <b x-text="stats.failed">0</b></span>
+                    </div>
+                    
+                    <!-- Dark mode -->
+                    <button @click="toggleDarkMode()" 
+                            class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700">
+                        <span x-show="!darkMode" class="text-xl">🌙</span>
+                        <span x-show="darkMode" class="text-xl">☀️</span>
+                    </button>
+                    
+                    <!-- Menu -->
+                    <button @click="showMenu = !showMenu" 
+                            class="p-2 sm:hidden">
+                        <span class="text-2xl">☰</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Mobile Menu -->
+    <div x-show="showMenu" 
+         x-cloak
+         @click.away="showMenu = false"
+         class="sm:hidden bg-white dark:bg-gray-800 shadow-lg">
+        <div class="px-4 py-2 space-y-2">
+            <button @click="showAddModal = true; showMenu = false"
+                    class="w-full px-4 py-2 bg-primary text-white rounded-lg text-left">
+                ➕ Qo'shish
+            </button>
+            <button @click="showBulkModal = true; showMenu = false"
+                    class="w-full px-4 py-2 bg-secondary text-gray-900 rounded-lg text-left">
+                📥 Bulk import
+            </button>
+            <button @click="loginAll(); showMenu = false"
+                    class="w-full px-4 py-2 bg-success text-gray-900 rounded-lg text-left">
+                🚀 Hammasiga kirish
+            </button>
+            <button @click="exportData(); showMenu = false"
+                    class="w-full px-4 py-2 bg-purple-600 text-white rounded-lg text-left">
+                💾 Export
+            </button>
+            <button @click="clearAllSessions(); showMenu = false"
+                    class="w-full px-4 py-2 bg-warning text-gray-900 rounded-lg text-left">
+                🔐 Sessionlarni tozalash
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="max-w-7xl mx-auto px-2 sm:px-4 py-4">
+        
+        <!-- Stats Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 mb-4">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-3 sm:p-6">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Jami</p>
+                        <p class="text-xl sm:text-3xl font-bold dark:text-white" x-text="stats.total">0</p>
+                    </div>
+                    <div class="text-2xl sm:text-4xl">👥</div>
+                </div>
+            </div>
+            
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-3 sm:p-6">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Kirgan</p>
+                        <p class="text-xl sm:text-3xl font-bold text-green-600" x-text="stats.success">0</p>
+                    </div>
+                    <div class="text-2xl sm:text-4xl">✅</div>
+                </div>
+            </div>
+            
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-3 sm:p-6">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Xato</p>
+                        <p class="text-xl sm:text-3xl font-bold text-red-600" x-text="stats.failed">0</p>
+                    </div>
+                    <div class="text-2xl sm:text-4xl">❌</div>
+                </div>
+            </div>
+            
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-3 sm:p-6">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Session</p>
+                        <p class="text-xl sm:text-3xl font-bold text-blue-600" x-text="getActiveSessions()">0</p>
+                    </div>
+                    <div class="text-2xl sm:text-4xl">🔐</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Actions (desktop) -->
+        <div class="hidden sm:flex flex-wrap gap-3 mb-4">
+            <button @click="showAddModal = true"
+                    class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-blue-600 shadow">
+                ➕ O'quvchi qo'shish
+            </button>
+            <button @click="showBulkModal = true"
+                    class="px-4 py-2 bg-secondary text-gray-900 rounded-lg hover:bg-teal-400 shadow">
+                📥 Bulk import
+            </button>
+            <button @click="loginAll()" 
+                    :disabled="loginInProgress"
+                    class="px-4 py-2 bg-success text-gray-900 rounded-lg hover:bg-green-500 shadow disabled:opacity-50">
+                <span x-show="loginInProgress" class="animate-spin mr-1">🔄</span>
+                🚀 Hammasiga kirish
+            </button>
+            <button @click="exportData()"
+                    class="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 shadow">
+                💾 Export JSON
+            </button>
+            <button @click="clearAllSessions()"
+                    class="px-4 py-2 bg-warning text-gray-900 rounded-lg hover:bg-yellow-400 shadow">
+                🔐 Sessionlarni tozalash
+            </button>
+        </div>
+
+        <!-- Search -->
+        <div class="mb-4">
+            <input type="text" 
+                   x-model="searchQuery"
+                   @input="filterStudents()"
+                   placeholder="🔍 Qidirish..."
+                   class="w-full px-4 py-2 sm:py-3 border rounded-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white text-sm sm:text-base">
+        </div>
+
+        <!-- Students Table/Cards -->
+        <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden">
+            <!-- Mobile: Cards -->
+            <div class="sm:hidden">
+                <template x-for="(student, index) in filteredStudents.slice(0, 50)" :key="student.id">
+                    <div class="border-b dark:border-gray-700 p-4">
+                        <div class="flex justify-between items-start mb-2">
+                            <div class="flex-1">
+                                <div class="font-medium dark:text-white" x-text="student.login"></div>
+                                <div class="text-sm text-gray-600 dark:text-gray-400" x-text="student.full_name || '-'"></div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <button @click="loginStudent(student)" 
+                                        class="text-blue-600 text-2xl"
+                                        :disabled="student.status === 'loading'">
+                                    🚀
+                                </button>
+                                <button @click="deleteStudent(student.id)" 
+                                        class="text-red-600 text-2xl">
+                                    🗑️
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span x-show="student.status === 'success'" 
+                                  class="px-2 py-1 bg-green-100 text-green-800 rounded">
+                                ✅ Kirgan
+                            </span>
+                            <span x-show="student.status === 'failed'" 
+                                  class="px-2 py-1 bg-red-100 text-red-800 rounded">
+                                ❌ Kirmadi
+                            </span>
+                            <span x-show="student.status === 'loading'" 
+                                  class="px-2 py-1 bg-blue-100 text-blue-800 rounded">
+                                🔄 Yuklanmoqda
+                            </span>
+                            <span x-show="student.status === 'pending'" 
+                                  class="px-2 py-1 bg-yellow-100 text-yellow-800 rounded">
+                                ⏳ Kutilmoqda
+                            </span>
+                            <span x-show="checkSession(student.login)" class="text-blue-600">🔐</span>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <!-- Desktop: Table -->
+            <div class="hidden sm:block overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                    <thead class="bg-gray-50 dark:bg-gray-700">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">#</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Login</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Ism</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Sinf</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Status</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Session</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Amallar</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                        <template x-for="(student, index) in filteredStudents.slice(0, 100)" :key="student.id">
+                            <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
+                                <td class="px-4 py-3 text-sm dark:text-gray-400" x-text="index + 1"></td>
+                                <td class="px-4 py-3 text-sm font-medium dark:text-white" x-text="student.login"></td>
+                                <td class="px-4 py-3 text-sm dark:text-white" x-text="student.full_name || '-'"></td>
+                                <td class="px-4 py-3 text-sm dark:text-white" x-text="student.class_name || '-'"></td>
+                                <td class="px-4 py-3 text-sm">
+                                    <span x-show="student.status === 'success'" 
+                                          class="px-2 py-1 text-xs rounded-full bg-green-100 text-green-800">
+                                        ✅ Kirgan
+                                    </span>
+                                    <span x-show="student.status === 'failed'" 
+                                          class="px-2 py-1 text-xs rounded-full bg-red-100 text-red-800">
+                                        ❌ Kirmadi
+                                    </span>
+                                    <span x-show="student.status === 'loading'" 
+                                          class="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800">
+                                        🔄
+                                    </span>
+                                    <span x-show="student.status === 'pending'" 
+                                          class="px-2 py-1 text-xs rounded-full bg-yellow-100 text-yellow-800">
+                                        ⏳
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3 text-sm">
+                                    <span x-show="checkSession(student.login)" class="text-green-600">🔐 Aktiv</span>
+                                    <span x-show="!checkSession(student.login)" class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-4 py-3 text-sm space-x-2">
+                                    <button @click="loginStudent(student)" 
+                                            class="text-blue-600 hover:text-blue-800"
+                                            :disabled="student.status === 'loading'">
+                                        🚀
+                                    </button>
+                                    <button @click="deleteStudent(student.id)" 
+                                            class="text-red-600 hover:text-red-800">
+                                        🗑️
+                                    </button>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Empty state -->
+            <div x-show="filteredStudents.length === 0" class="text-center py-12">
+                <p class="text-gray-500 dark:text-gray-400 text-lg mb-4">O'quvchilar topilmadi</p>
+                <button @click="showAddModal = true"
+                        class="px-6 py-2 bg-primary text-white rounded-lg">
+                    ➕ Birinchi o'quvchini qo'shing
+                </button>
+            </div>
+            
+            <!-- Pagination info -->
+            <div x-show="filteredStudents.length > 50" 
+                 class="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 border-t dark:border-gray-700">
+                Ko'rsatilmoqda: <span x-text="`${Math.min(filteredStudents.length, 50)} / ${filteredStudents.length}`"></span>
+                <span class="text-xs">(Barcha ma'lumotlar localStorage da saqlanadi)</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Modal -->
+    <div x-show="showAddModal" 
+         x-cloak
+         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
+         @click.self="showAddModal = false">
+        <div class="bg-white dark:bg-gray-800 rounded-lg p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <h3 class="text-xl font-bold mb-4 dark:text-white">O'quvchi qo'shish</h3>
+            <form @submit.prevent="addStudent()">
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-sm font-medium dark:text-gray-300 mb-1">Login *</label>
+                        <input type="text" x-model="newStudent.login" required
+                               class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium dark:text-gray-300 mb-1">Parol 1 *</label>
+                        <input type="text" x-model="newStudent.password1" required
+                               class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium dark:text-gray-300 mb-1">Parol 2</label>
+                        <input type="text" x-model="newStudent.password2"
+                               class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium dark:text-gray-300 mb-1">Sinf</label>
+                        <input type="text" x-model="newStudent.class_name"
+                               class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium dark:text-gray-300 mb-1">Ism</label>
+                        <input type="text" x-model="newStudent.full_name"
+                               class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                    </div>
+                </div>
+                <div class="flex justify-end space-x-3 mt-6">
+                    <button type="button" @click="showAddModal = false"
+                            class="px-4 py-2 border rounded-lg hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-700 dark:text-white">
+                        Bekor
+                    </button>
+                    <button type="submit"
+                            class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-blue-600">
+                        Qo'shish
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Bulk Modal -->
+    <div x-show="showBulkModal" 
+         x-cloak
+         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
+         @click.self="showBulkModal = false">
+        <div class="bg-white dark:bg-gray-800 rounded-lg p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <h3 class="text-xl font-bold mb-4 dark:text-white">Bulk Import</h3>
+            <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                Format: <code class="bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded text-xs">login | parol1 | parol2 | sinf | ism</code>
+            </p>
+            <textarea x-model="bulkData" rows="10"
+                      placeholder="azamov.abdulbosit | 12345678 | 87654321 | 9-A | Azamov"
+                      class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white font-mono text-sm"></textarea>
+            <div class="flex justify-end space-x-3 mt-4">
+                <button @click="showBulkModal = false"
+                        class="px-4 py-2 border rounded-lg hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-700 dark:text-white">
+                    Bekor
+                </button>
+                <button @click="bulkImport()"
+                        class="px-4 py-2 bg-secondary text-gray-900 rounded-lg hover:bg-teal-400">
+                    Import
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
